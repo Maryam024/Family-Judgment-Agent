@@ -57,36 +57,51 @@ family-judgment-agent/
 ├── ingest.py             # PDF -> text -> chunks -> embeddings -> FAISS
 ├── retriever.py          # retrieve(query, top_k) over the FAISS index
 ├── judgment_agent.py      # Stage A: case analysis, Stage B: judgment drafting
-├── evaluate.py            # simple verification tests
-├── cases.json             # metadata for each judgment PDF (you fill this in)
+├── evaluate.py            # verification tests (corpus, retrieval, grounding)
+├── test_unseen_case.py    # end-to-end test: unseen 11th case vs. the 10-case corpus
+├── cases.json             # metadata for each corpus judgment PDF
 ├── requirements.txt
 ├── .env.example
 ├── .gitignore
 └── data/
-    ├── judgments/         # put your real judgment PDFs here (FAM-001.pdf, ...)
-    ├── processed/         # ingest.py writes chunks.json here
-    └── index/              # ingest.py writes faiss.index here
+    ├── judgments/            # the 10 TRAINING/REFERENCE judgment PDFs (FAM-001..FAM-010)
+    ├── unseen_test_case/      # the 11th, UNSEEN judgment (never ingested/indexed)
+    │   ├── TEST-UNSEEN-01.pdf
+    │   └── test_case.json     # its metadata + source URL
+    ├── processed/             # ingest.py writes chunks.json here
+    └── index/                  # ingest.py writes faiss.index here
 ```
 
 ---
 
-## 4. Adding the 50 Judgment PDFs
+## 4. The Judgment Corpus (10 training cases + 1 unseen test case)
 
-1. Collect real, legitimately obtained Pakistani family-law judgment
-   PDFs (Supreme Court of Pakistan, Lahore High Court, Islamabad High
-   Court, Sindh High Court, Peshawar High Court, Balochistan High
-   Court, or family courts).
-2. Name each file with a unique case ID, e.g.:
-   ```
-   data/judgments/FAM-001.pdf
-   data/judgments/FAM-002.pdf
-   ...
-   data/judgments/FAM-050.pdf
-   ```
-3. You can start with 2-3 PDFs during development and add the rest later.
+`data/judgments/` contains 10 real, publicly available Pakistani
+family-law judgments (Supreme Court of Pakistan and Sindh High Court),
+spanning Khula, Dissolution, Maintenance, Child Maintenance, Dower,
+Dowry, and Child Custody / Guardianship. Every entry in `cases.json`
+records the official case/petition number and, for FAM-006 to
+FAM-010, the exact `source_url` the judgment was fetched from
+(caselaw.shc.gov.pk). These 10 PDFs are what `ingest.py` embeds and
+indexes, and what the app can cite as precedent.
+
+`data/unseen_test_case/` holds an 11th real Pakistani judgment
+(`TEST-UNSEEN-01.pdf`, Amna Jatoi vs Jahanzeb, C.P. No. S-923 of 2025,
+Sindh High Court Karachi — source URL recorded in
+`data/unseen_test_case/test_case.json`). It is kept in a separate
+folder specifically so `ingest.py` never sees it, it is never
+embedded, and it can never be retrieved as a precedent. It exists
+purely so `test_unseen_case.py` can check whether the 10-judgment
+corpus is enough to retrieve relevant precedents and support a draft
+judgment for a case the system has never seen. See Section 10.
+
+To grow the corpus further, add more real PDFs to `data/judgments/`
+named `FAM-011.pdf`, `FAM-012.pdf`, etc., with a matching entry in
+`cases.json`, including a `source_url`.
 
 **Do not fabricate judgments, citations, or metadata.** Only use real
-judgments you are legitimately allowed to use.
+judgments you are legitimately allowed to use, and always record where
+each one came from.
 
 ---
 
@@ -186,7 +201,8 @@ You can also run each stage from the terminal for debugging:
 ```bash
 python retriever.py        # test retrieval only
 python judgment_agent.py   # run the full analyze -> retrieve -> draft demo
-python evaluate.py         # run verification checks
+python evaluate.py         # run verification checks (corpus, retrieval, grounding)
+python test_unseen_case.py # test the unseen 11th case against the 10-case corpus
 ```
 
 ---
@@ -211,6 +227,35 @@ PDF judgments
 The LLM is explicitly instructed, at every stage, not to invent case
 names, citations, facts, or legal provisions, and to rely only on the
 Pakistani material actually retrieved from the local corpus.
+
+---
+
+## 10. Testing on an Unseen 11th Case
+
+`test_unseen_case.py` is the evaluation asked for by the "retrieval
+generalizes to a new case" requirement. It:
+
+1. Confirms `TEST-UNSEEN-01.pdf` is present on disk under
+   `data/unseen_test_case/` but is absent from `data/judgments/` and
+   from `data/processed/chunks.json` (i.e. it was never indexed).
+2. Feeds the unseen case's petition-stage facts (not the court's own
+   reasoning or outcome) through the normal `analyze_case ->
+   retrieve_relevant_cases -> generate_judgment` pipeline.
+3. Asserts that every retrieved / cited precedent has a `case_id` in
+   `FAM-001`..`FAM-010` and that `TEST-UNSEEN-01` never appears as a
+   retrieved or cited source.
+4. Prints the retrieved precedents and, if an LLM key is configured,
+   the generated draft judgment for manual review.
+
+Run it after `python ingest.py`:
+
+```bash
+python test_unseen_case.py
+```
+
+If no LLM key is configured, the script still runs the retrieval
+checks (Steps 0-2) using local embeddings only, and reports that it is
+skipping the LLM-based drafting step (Step 3) rather than failing.
 
 ---
 

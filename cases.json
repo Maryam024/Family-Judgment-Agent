@@ -39,5 +39,50 @@
     "court": "Sindh High Court",
     "year": 2024,
     "category": "Khula"
+  },
+
+  "FAM-006": {
+    "title": "Rashid Ali Noonari vs Mst. Zoya Noonari and another",
+    "citation": "C.P. No. S-309 of 2019 (High Court of Sindh, Bench at Sukkur)",
+    "court": "Sindh High Court",
+    "year": 2022,
+    "category": "Dower",
+    "source_url": "https://caselaw.shc.gov.pk/caselaw/view-file/MTU2OTk2Y2Ztcy1kYzgz"
+  },
+
+  "FAM-007": {
+    "title": "Aijaz-ul-Haq vs Mst. Urooj",
+    "citation": "C.P. No. S-466 of 2021 (High Court of Sindh, Circuit Court Hyderabad)",
+    "court": "Sindh High Court",
+    "year": 2021,
+    "category": "Dowry",
+    "source_url": "https://caselaw.shc.gov.pk/caselaw/view-file/MTU2MjM2Y2Ztcy1kYzgz"
+  },
+
+  "FAM-008": {
+    "title": "Arshad Ali vs Mst. Uzma and others",
+    "citation": "Constitution Petition No. S-191 of 2024 (High Court of Sindh, Circuit Court Larkana)",
+    "court": "Sindh High Court",
+    "year": 2025,
+    "category": "Child Custody",
+    "source_url": "https://caselaw.shc.gov.pk/caselaw/view-file/MjUyNDk0Y2Ztcy1kYzgz"
+  },
+
+  "FAM-009": {
+    "title": "Mst. Samar Jahan vs Qazi Zakiuddin Qureshi and others",
+    "citation": "C.P. No. S-258 of 2014 (High Court of Sindh, Karachi)",
+    "court": "Sindh High Court",
+    "year": 2016,
+    "category": "Dissolution",
+    "source_url": "https://caselaw.shc.gov.pk/caselaw/view-file/MTY0MTY2"
+  },
+
+  "FAM-010": {
+    "title": "Syed Naveed Shah vs Mst. Rukhsana Bibi and others",
+    "citation": "C.P. No. S-22 of 2022 (High Court of Sindh, Circuit Court Larkana)",
+    "court": "Sindh High Court",
+    "year": 2022,
+    "category": "Maintenance",
+    "source_url": "https://caselaw.shc.gov.pk/caselaw/view-file/MTU3NDk5"
   }
 }

@@ -17,6 +17,10 @@ FOREIGN_KEYWORDS = [
     "united kingdom", "supreme court of canada", "high court of australia",
 ]
 
+JUDGMENTS_DIR = "data/judgments"
+UNSEEN_DIR = "data/unseen_test_case"
+UNSEEN_PDF_NAME = "TEST-UNSEEN-01.pdf"
+
 PASS = "PASS"
 FAIL = "FAIL"
 SKIP = "SKIP"
@@ -50,6 +54,53 @@ def test_corpus_exists():
     report("corpus_exists", PASS, f"{len(chunks)} chunk(s) found.")
     return chunks
 
+
+# ---------------------------------------------------------------------
+# Test 1b: corpus has exactly the 10 training/reference judgments
+# ---------------------------------------------------------------------
+
+def test_corpus_size():
+    if not os.path.isdir(JUDGMENTS_DIR):
+        report("corpus_size", FAIL, f"'{JUDGMENTS_DIR}' does not exist.")
+        return
+
+    pdfs = sorted(f for f in os.listdir(JUDGMENTS_DIR) if f.lower().endswith(".pdf"))
+    if len(pdfs) == 10:
+        report("corpus_size", PASS, f"10 training/reference PDFs found: {pdfs}")
+    else:
+        report("corpus_size", FAIL, f"Expected 10 training/reference PDFs, found {len(pdfs)}: {pdfs}")
+
+
+# ---------------------------------------------------------------------
+# Test 1c: the unseen 11th case is present but excluded from the corpus
+# ---------------------------------------------------------------------
+
+def test_unseen_case_isolated():
+    unseen_pdf_path = os.path.join(UNSEEN_DIR, UNSEEN_PDF_NAME)
+    if not os.path.exists(unseen_pdf_path):
+        report("unseen_case_isolated", FAIL, f"Unseen test PDF not found at '{unseen_pdf_path}'.")
+        return
+
+    if os.path.isdir(JUDGMENTS_DIR) and UNSEEN_PDF_NAME in os.listdir(JUDGMENTS_DIR):
+        report("unseen_case_isolated", FAIL,
+               f"'{UNSEEN_PDF_NAME}' must NOT be present in '{JUDGMENTS_DIR}'.")
+        return
+
+    chunks = load_chunks()
+    if chunks:
+        indexed_ids = {c.get("case_id") for c in chunks}
+        if "TEST-UNSEEN-01" in indexed_ids:
+            report("unseen_case_isolated", FAIL, "Unseen case was found in the indexed chunks.")
+            return
+
+    report("unseen_case_isolated", PASS,
+           "Unseen 11th case exists on disk but is absent from data/judgments/ and chunks.json.")
+
+
+# ---------------------------------------------------------------------
+# Test 2: retrieval returns results
+# ---------------------------------------------------------------------
+
 def test_retrieval_returns_results():
     try:
         hits = retrieve("khula maintenance child custody dissolution of marriage", top_k=5)
@@ -64,6 +115,10 @@ def test_retrieval_returns_results():
     report("retrieval_returns_results", PASS, f"{len(hits)} result(s) returned.")
     return hits
 
+
+# ---------------------------------------------------------------------
+# Test 3: retrieved / indexed cases carry Pakistani metadata
+# ---------------------------------------------------------------------
 
 def test_pakistani_metadata(chunks):
     if not chunks:
@@ -81,6 +136,11 @@ def test_pakistani_metadata(chunks):
     else:
         report("pakistani_metadata", PASS, "All chunks have Pakistani court metadata.")
 
+
+# ---------------------------------------------------------------------
+# Test 4: no foreign jurisdictions present in the corpus
+# ---------------------------------------------------------------------
+
 def test_no_foreign_courts(chunks):
     if not chunks:
         report("no_foreign_courts", SKIP, "No chunks to check.")
@@ -97,6 +157,10 @@ def test_no_foreign_courts(chunks):
     else:
         report("no_foreign_courts", PASS, "No foreign court references found.")
 
+
+# ---------------------------------------------------------------------
+# Test 5: insufficient-information path is safe (no invented content)
+# ---------------------------------------------------------------------
 
 def test_insufficient_information_path():
     fake_analysis = {
@@ -117,6 +181,11 @@ def test_insufficient_information_path():
         report("insufficient_information_path", PASS, "Correctly returns the standard message with no sources.")
     else:
         report("insufficient_information_path", FAIL, f"Unexpected output: {result}")
+
+
+# ---------------------------------------------------------------------
+# Test 6: citations in a generated draft only come from retrieved sources
+# ---------------------------------------------------------------------
 
 def test_citations_are_grounded(hits):
     if not hits:
@@ -158,10 +227,17 @@ def test_citations_are_grounded(hits):
     else:
         report("citations_are_grounded", PASS, "All citation-like references match retrieved sources.")
 
+
+# ---------------------------------------------------------------------
+# Run all
+# ---------------------------------------------------------------------
+
 def main():
     print("Running evaluation checks...\n")
 
     chunks = test_corpus_exists()
+    test_corpus_size()
+    test_unseen_case_isolated()
     hits = test_retrieval_returns_results()
     test_pakistani_metadata(chunks)
     test_no_foreign_courts(chunks)
