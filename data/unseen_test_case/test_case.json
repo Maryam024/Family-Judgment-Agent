@@ -1,0 +1,11 @@
+{
+  "TEST-UNSEEN-01": {
+    "title": "Amna Jatoi vs Jahanzeb",
+    "citation": "C.P. No. S-923 of 2025 (High Court of Sindh, Karachi)",
+    "court": "Sindh High Court",
+    "year": 2026,
+    "category": "Khula",
+    "source_url": "https://caselaw.shc.gov.pk/caselaw/view-file/MzA1NjMzY2Ztcy1kYzgz",
+    "note": "Real, publicly available Pakistani family-law judgment used ONLY as an unseen evaluation case. This PDF is intentionally kept out of data/judgments/ and is never passed to ingest.py, so it is never embedded or indexed and cannot be retrieved as a precedent. It is used solely as input facts for test_unseen_case.py to check whether the existing 10-judgment corpus can supply relevant precedents and support a draft judgment for a new, unseen case."
+  }
+}
