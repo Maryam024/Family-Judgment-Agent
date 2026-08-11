@@ -1,0 +1,43 @@
+{
+  "_instructions": "One entry per PDF in data/judgments/. The key MUST match the PDF filename without '.pdf' (e.g. file 'FAM-001.pdf' -> key 'FAM-001'). FAM-001 to FAM-005 below are real Pakistani judgments fetched from official court websites (supremecourt.gov.pk, caselaw.shc.gov.pk). Their 'citation' field uses the official case/petition number as given by the court, since these are direct court downloads rather than law-report (PLD/SCMR/CLC) citations -- do not replace it with a fabricated report citation. Add FAM-006 onward yourself with the same care: real, verified metadata only.",
+
+  "FAM-001": {
+    "title": "M. Hamad Hassan vs Mst. Isma Bukhari and 2 others",
+    "citation": "Civil Petition No. 1418 of 2023 (Supreme Court of Pakistan)",
+    "court": "Supreme Court of Pakistan",
+    "year": 2023,
+    "category": "Dower"
+  },
+
+  "FAM-002": {
+    "title": "Raja Muhammad Owais vs Mst. Nazia Jabeen and others",
+    "citation": "Civil Petition No. 240 of 2021 (Supreme Court of Pakistan)",
+    "court": "Supreme Court of Pakistan",
+    "year": 2022,
+    "category": "Child Custody"
+  },
+
+  "FAM-003": {
+    "title": "Noman Butt vs Mst. Aqsa and others",
+    "citation": "Const. Petition No. 110 of 2017 (High Court of Sindh, Karachi)",
+    "court": "Sindh High Court",
+    "year": 2018,
+    "category": "Maintenance"
+  },
+
+  "FAM-004": {
+    "title": "Arsalan Aijaz vs Mst. Sanobar and others",
+    "citation": "C.P. No. S-28 of 2019 (High Court of Sindh, Circuit Court Hyderabad)",
+    "court": "Sindh High Court",
+    "year": 2020,
+    "category": "Child Maintenance"
+  },
+
+  "FAM-005": {
+    "title": "Jabbar Khan Almani vs Mst. Sodhi Almani",
+    "citation": "C.P. No. S-159 of 2024 (High Court of Sindh, Bench at Sukkur)",
+    "court": "Sindh High Court",
+    "year": 2024,
+    "category": "Khula"
+  }
+}
