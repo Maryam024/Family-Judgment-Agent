@@ -32,12 +32,9 @@ def _load_index_and_chunks():
         raise FileNotFoundError(
             f"Chunks file not found at '{CHUNKS_PATH}'. Run 'python ingest.py' first."
         )
-
     index = faiss.read_index(INDEX_PATH)
-
     with open(CHUNKS_PATH, "r", encoding="utf-8") as f:
         chunks = json.load(f)
-
     return index, chunks
 
 
@@ -48,7 +45,7 @@ def _make_excerpt(text):
     return text[:EXCERPT_MAX_CHARS].rsplit(" ", 1)[0] + "..."
 
 
-def retrieve(query, top_k=5):
+def retrieve(query, top_k=5, source_type=None):
     index, chunks = _load_index_and_chunks()
 
     if index.ntotal == 0 or not chunks:
@@ -58,14 +55,17 @@ def retrieve(query, top_k=5):
     query_vector = model.encode([query], normalize_embeddings=True)
     query_vector = np.array(query_vector, dtype="float32")
 
-    top_k = min(top_k, index.ntotal)
-    scores, indices = index.search(query_vector, top_k)
+    fetch_k = top_k * 4 if source_type else top_k
+    fetch_k = min(fetch_k, index.ntotal)
+    scores, indices = index.search(query_vector, fetch_k)
 
     results = []
     for score, idx in zip(scores[0], indices[0]):
         if idx < 0 or idx >= len(chunks):
             continue
         chunk = chunks[idx]
+        if source_type and chunk.get("source_type") != source_type:
+            continue
         results.append({
             "case_id": chunk.get("case_id"),
             "title": chunk.get("title"),
@@ -73,11 +73,30 @@ def retrieve(query, top_k=5):
             "court": chunk.get("court"),
             "year": chunk.get("year"),
             "category": chunk.get("category"),
+            "source_type": chunk.get("source_type", "judgment"),
             "relevance_score": round(float(score), 4),
             "excerpt": _make_excerpt(chunk.get("text", "")),
         })
+        if len(results) >= top_k:
+            break
 
     return results
+
+
+def get_corpus_breakdown():
+    if not os.path.exists(CHUNKS_PATH):
+        return {}
+    with open(CHUNKS_PATH, "r", encoding="utf-8") as f:
+        chunks = json.load(f)
+    breakdown = {}
+    seen_cases = {}
+    for c in chunks:
+        st = c.get("source_type", "judgment")
+        cid = c.get("case_id")
+        breakdown.setdefault(st, {"chunks": 0, "cases": set()})
+        breakdown[st]["chunks"] += 1
+        breakdown[st]["cases"].add(cid)
+    return {k: {"chunks": v["chunks"], "cases": len(v["cases"])} for k, v in breakdown.items()}
 
 
 if __name__ == "__main__":
@@ -88,7 +107,7 @@ if __name__ == "__main__":
         if not hits:
             print("No results. Have you run 'python ingest.py' with at least one PDF?")
         for i, hit in enumerate(hits, start=1):
-            print(f"{i}. [{hit['relevance_score']}] {hit['title']} ({hit['citation']}) - {hit['court']}, {hit['year']}")
+            print(f"{i}. [{hit['relevance_score']}] [{hit['source_type']}] {hit['title']} ({hit['citation']}) - {hit['court']}, {hit['year']}")
             print(f"   Excerpt: {hit['excerpt']}\n")
     except FileNotFoundError as e:
         print(f"Error: {e}")

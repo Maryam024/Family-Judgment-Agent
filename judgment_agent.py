@@ -1,14 +1,3 @@
-"""
-Judgment-writing agent for Pakistani family law.
-
-Stage A - analyze_case():   turns raw case facts into a structured
-                             summary and legal issues.
-Stage B - generate_judgment(): drafts a structured judgment using ONLY
-                             Pakistani precedents retrieved from the
-                             local corpus. Never invents case names,
-                             citations, facts, or legal provisions.
-"""
-
 import os
 import re
 import json
@@ -21,9 +10,6 @@ load_dotenv()
 
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai").lower()
 
-# Minimum cosine similarity for a retrieved chunk to be considered
-# relevant enough to cite. Below this, we treat the corpus as
-# not having enough information rather than guessing.
 MIN_RELEVANCE_SCORE = 0.35
 
 INSUFFICIENT_INFO_MESSAGE = (
@@ -36,12 +22,7 @@ DISCLAIMER = (
 )
 
 
-# ---------------------------------------------------------------------
-# LLM call (provider-agnostic)
-# ---------------------------------------------------------------------
-
 def call_llm(system_prompt, user_prompt):
-    """Call the configured LLM provider (openai or gemini) and return text."""
     if LLM_PROVIDER == "openai":
         return _call_openai(system_prompt, user_prompt)
     elif LLM_PROVIDER == "gemini":
@@ -89,19 +70,13 @@ def _call_gemini(system_prompt, user_prompt):
 
 
 def _parse_json_response(raw_text):
-    """Strip markdown code fences if present, then parse JSON."""
     cleaned = raw_text.strip()
     cleaned = re.sub(r"^```(json)?", "", cleaned).strip()
     cleaned = re.sub(r"```$", "", cleaned).strip()
     return json.loads(cleaned)
 
 
-# ---------------------------------------------------------------------
-# STAGE A - Case Analysis
-# ---------------------------------------------------------------------
-
 def analyze_case(petitioner, respondent, case_type, case_facts, evidence):
-    """Summarize the case and identify legal issues, grounded only in given facts."""
     system_prompt = (
         "You are a case-analysis assistant for a Pakistani family law "
         "judgment-drafting tool. You only summarize and classify the facts "
@@ -139,7 +114,6 @@ Only use the facts provided above. Do not invent details.
     try:
         return _parse_json_response(raw)
     except json.JSONDecodeError:
-        # Fallback so the app doesn't crash if the model adds stray text
         return {
             "case_summary": raw.strip(),
             "key_facts": [],
@@ -149,23 +123,30 @@ Only use the facts provided above. Do not invent details.
         }
 
 
-# ---------------------------------------------------------------------
-# Retrieval + source formatting helper
-# ---------------------------------------------------------------------
-
 def retrieve_relevant_cases(analysis, case_facts, top_k=5):
-    """Build a search query from the analysis and case facts, then retrieve."""
     topics = " ".join(analysis.get("relevant_topics", []))
     issues = " ".join(analysis.get("legal_issues", []))
     query = f"{topics} {issues} {case_facts}".strip()
     if not query:
         query = case_facts
+    return retrieve(query, top_k=top_k, source_type="judgment")
 
-    return retrieve(query, top_k=top_k)
+
+def retrieve_relevant_statutes(analysis, case_facts, top_k=3):
+    topics = " ".join(analysis.get("relevant_topics", []))
+    issues = " ".join(analysis.get("legal_issues", []))
+    query = f"{topics} {issues} {case_facts}".strip()
+    if not query:
+        query = case_facts
+    return retrieve(query, top_k=top_k, source_type="statute")
+
+
+def retrieve_writing_guidance(case_type, top_k=3):
+    query = f"Pakistani court judgment writing style {case_type} family law"
+    return retrieve(query, top_k=top_k, source_type="guideline")
 
 
 def _dedupe_sources(chunks):
-    """Collapse multiple chunks from the same case into one source entry."""
     sources_by_case = {}
     for chunk in chunks:
         case_id = chunk["case_id"]
@@ -177,6 +158,7 @@ def _dedupe_sources(chunks):
                 "court": chunk["court"],
                 "year": chunk["year"],
                 "category": chunk["category"],
+                "source_type": chunk.get("source_type", "judgment"),
                 "relevance_score": chunk["relevance_score"],
                 "excerpts": [chunk["excerpt"]],
             }
@@ -192,41 +174,85 @@ def _format_sources_block(sources):
     lines = []
     for s in sources:
         lines.append(
-            f"- Case ID: {s['case_id']} | Title: {s['title']} | "
-            f"Citation: {s['citation']} | Court: {s['court']} | Year: {s['year']}"
+            f"- [{s.get('source_type','judgment').upper()}] Case ID: {s['case_id']} | "
+            f"Title: {s['title']} | Citation: {s['citation']} | "
+            f"Court: {s['court']} | Year: {s['year']}"
         )
         for excerpt in s["excerpts"]:
             lines.append(f"    Excerpt: {excerpt}")
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------
-# STAGE B - Judgment Generation
-# ---------------------------------------------------------------------
+def _build_style_instruction(guideline_chunks):
+    if not guideline_chunks:
+        return (
+            "Write the judgment in the style of Pakistani superior court judgments: "
+            "use numbered paragraphs (1., 2., 3. ...) for the body; begin with court and "
+            "case header information; follow with a formal judicial opening identifying "
+            "the parties and the nature of the petition; then narrate procedural history "
+            "and facts in continuous numbered paragraphs; address legal submissions and "
+            "issues; discuss applicable law and precedents with proper citation; apply "
+            "the law to the facts; state findings and a formal final order. "
+            "Do NOT use Markdown headings like '### Introduction' or '## Facts'. "
+            "Do NOT use bullet points in the judgment text. "
+            "Write as a Pakistani High Court or Supreme Court judge would write."
+        )
+
+    excerpts = " | ".join(c["excerpt"] for c in guideline_chunks[:3])
+    return (
+        "The following excerpts are from a Pakistani judicial writing guideline. "
+        "Use them to guide the structure and style of the judgment:\n"
+        f"{excerpts}\n\n"
+        "Additionally: use numbered paragraphs throughout; begin with court/case header; "
+        "write formal judicial prose without Markdown headings or bullet points; "
+        "follow the structure and language conventions visible in the retrieved "
+        "Pakistani judgments."
+    )
+
 
 def generate_judgment(petitioner, respondent, case_type, case_facts, evidence,
-                       analysis, retrieved_chunks):
-    """Draft a structured judgment using only retrieved Pakistani precedents."""
-    relevant_chunks = [
+                      analysis, retrieved_chunks, statute_chunks=None, guideline_chunks=None):
+    statute_chunks = statute_chunks or []
+    guideline_chunks = guideline_chunks or []
+
+    relevant_judgment_chunks = [
         c for c in retrieved_chunks if c["relevance_score"] >= MIN_RELEVANCE_SCORE
     ]
 
-    if not relevant_chunks:
+    if not relevant_judgment_chunks:
         return {
             "judgment_text": f"{DISCLAIMER}\n\n{INSUFFICIENT_INFO_MESSAGE}",
             "sources": [],
+            "statute_sources": [],
+            "warnings": ["No Pakistani precedents above the relevance threshold were found."],
         }
 
-    sources = _dedupe_sources(relevant_chunks)
-    sources_block = _format_sources_block(sources)
+    relevant_statute_chunks = [
+        c for c in statute_chunks if c["relevance_score"] >= MIN_RELEVANCE_SCORE
+    ]
+
+    judgment_sources = _dedupe_sources(relevant_judgment_chunks)
+    statute_sources = _dedupe_sources(relevant_statute_chunks) if relevant_statute_chunks else []
+    guideline_sources = _dedupe_sources(guideline_chunks) if guideline_chunks else []
+
+    judgment_block = _format_sources_block(judgment_sources)
+    statute_block = _format_sources_block(statute_sources) if statute_sources else "(No statutory texts indexed — rely on law cited in the retrieved judgments.)"
+    style_instruction = _build_style_instruction(guideline_chunks)
 
     system_prompt = (
-        "You are drafting a DRAFT judgment for a Pakistani family law research "
-        "tool. You must use ONLY the Pakistani precedents, excerpts, and facts "
-        "given to you below. Never invent case names, citations, courts, years, "
-        "facts, evidence, or legal provisions. Never rely on non-Pakistani law. "
-        "If the given precedents do not fully cover an issue, say so plainly "
-        "instead of making something up."
+        "You are drafting a DRAFT judgment for a Pakistani family law research tool. "
+        "STRICT RULES — violating any of these will make the output unusable:\n"
+        "1. Cite ONLY the Pakistani precedents listed under RETRIEVED PRECEDENTS. "
+        "Never invent case names, citations, courts, years, or PLD/SCMR numbers.\n"
+        "2. Cite ONLY the statutory provisions listed under RETRIEVED STATUTES or "
+        "those already cited in the retrieved judgments. Do not invent section numbers.\n"
+        "3. If the retrieved material does not establish a legal proposition, say "
+        "so explicitly (e.g., 'No direct authority was found in the available corpus for...').\n"
+        "4. Never rely on non-Pakistani law.\n"
+        "5. Write in authentic Pakistani superior-court judicial style as described "
+        "in the WRITING STYLE INSTRUCTION below. Do not produce an academic report.\n"
+        "6. The unseen case before you is NOT a precedent and must NEVER be cited "
+        "as authority."
     )
 
     user_prompt = f"""
@@ -246,41 +272,66 @@ Summary: {analysis.get("case_summary", "")}
 Key Facts: {"; ".join(analysis.get("key_facts", []))}
 Legal Issues: {"; ".join(analysis.get("legal_issues", []))}
 
-RETRIEVED PAKISTANI PRECEDENTS (the ONLY cases you may cite)
-{sources_block}
+WRITING STYLE INSTRUCTION
+{style_instruction}
 
-Draft a structured DRAFT judgment using exactly these numbered sections:
-1. Introduction
-2. Facts of the Case
-3. Parties' Positions
-4. Issues for Determination
-5. Applicable Legal Principles
-6. Relevant Pakistani Precedents
-7. Discussion and Analysis
-8. Findings
-9. Conclusion
-10. Proposed Order / Relief
+RETRIEVED PRECEDENTS (the ONLY Pakistani judgments you may cite)
+{judgment_block}
 
-Only cite the cases listed above under "RETRIEVED PAKISTANI PRECEDENTS", using
-their case ID and citation exactly as given. Do not cite any other case. Do not
-invent statutory provisions not implied by the given material. Keep the tone
-formal and neutral.
+RETRIEVED STATUTES (the ONLY statutory provisions you may cite)
+{statute_block}
+
+Draft a judgment for this case now. Follow the Pakistani court style described above.
+Use numbered paragraphs. Do not use Markdown headings. Begin with court and case
+information, then write the judgment in continuous formal judicial prose with
+numbered paragraphs. End with a formal order.
+
+If retrieved precedents do not fully address an issue, acknowledge the limitation
+explicitly in the judgment text rather than inventing authority.
 """.strip()
 
     draft = call_llm(system_prompt, user_prompt)
+
+    warnings = _check_draft_warnings(draft, judgment_sources, statute_sources)
+
     judgment_text = f"{DISCLAIMER}\n\n{draft}"
 
-    # Sources returned to the caller without the raw excerpts (UI-friendly)
-    clean_sources = [
-        {k: v for k, v in s.items() if k != "excerpts"} for s in sources
+    clean_judgment_sources = [
+        {k: v for k, v in s.items() if k != "excerpts"} for s in judgment_sources
+    ]
+    clean_statute_sources = [
+        {k: v for k, v in s.items() if k != "excerpts"} for s in statute_sources
     ]
 
-    return {"judgment_text": judgment_text, "sources": clean_sources}
+    return {
+        "judgment_text": judgment_text,
+        "sources": clean_judgment_sources,
+        "statute_sources": clean_statute_sources,
+        "warnings": warnings,
+    }
 
 
-# ---------------------------------------------------------------------
-# Terminal demo: python judgment_agent.py
-# ---------------------------------------------------------------------
+def _check_draft_warnings(draft_text, judgment_sources, statute_sources):
+    warnings = []
+    allowed_citations = {s["citation"] for s in judgment_sources}
+    allowed_case_ids = {s["case_id"] for s in judgment_sources}
+
+    citation_pattern = re.findall(r"\b[A-Z]{2,5}\s?\d{4}\s?[A-Za-z]+\s?\d+\b", draft_text)
+    unrecognized = [c for c in citation_pattern if c not in allowed_citations]
+    if unrecognized:
+        warnings.append(
+            f"Possible ungrounded citation(s) detected in draft: {unrecognized}. "
+            "Verify these match retrieved sources before use."
+        )
+
+    if not statute_sources:
+        warnings.append(
+            "No statutory texts are indexed. The agent relied on statute references "
+            "found within the retrieved judgments only."
+        )
+
+    return warnings
+
 
 if __name__ == "__main__":
     sample = {
@@ -307,17 +358,36 @@ if __name__ == "__main__":
         print("\nRetrieving relevant Pakistani judgments...\n")
         chunks = retrieve_relevant_cases(analysis, sample["case_facts"])
         for c in chunks:
-            print(f"  [{c['relevance_score']}] {c['title']} ({c['citation']})")
+            print(f"  [{c['relevance_score']}] [{c['source_type']}] {c['title']} ({c['citation']})")
+
+        print("\nRetrieving relevant statutes...\n")
+        statute_chunks = retrieve_relevant_statutes(analysis, sample["case_facts"])
+        for c in statute_chunks:
+            print(f"  [{c['relevance_score']}] [{c['source_type']}] {c['title']}")
+
+        print("\nRetrieving writing guidance...\n")
+        guideline_chunks = retrieve_writing_guidance(sample["case_type"])
+        for c in guideline_chunks:
+            print(f"  [{c['relevance_score']}] [{c['source_type']}] {c['title']}")
 
         print("\nSTAGE B: Generating draft judgment...\n")
         result = generate_judgment(
             sample["petitioner"], sample["respondent"], sample["case_type"],
             sample["case_facts"], sample["evidence"], analysis, chunks,
+            statute_chunks=statute_chunks, guideline_chunks=guideline_chunks,
         )
         print(result["judgment_text"])
-        print("\nSOURCES USED:")
+        print("\nPRECEDENTS USED:")
         for s in result["sources"]:
             print(f"  - {s['title']} ({s['citation']}) - {s['court']}, {s['year']}")
+        if result["statute_sources"]:
+            print("\nSTATUTES USED:")
+            for s in result["statute_sources"]:
+                print(f"  - {s['title']} ({s['citation']})")
+        if result["warnings"]:
+            print("\nWARNINGS:")
+            for w in result["warnings"]:
+                print(f"  ! {w}")
 
     except FileNotFoundError as e:
         print(f"Error: {e}")

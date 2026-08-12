@@ -1,10 +1,3 @@
-"""
-Streamlit UI for the Pakistani Family Judgment Writing Agent.
-
-Run:
-    streamlit run app.py
-"""
-
 import os
 import json
 from io import BytesIO
@@ -15,10 +8,13 @@ from docx import Document
 from judgment_agent import (
     analyze_case,
     retrieve_relevant_cases,
+    retrieve_relevant_statutes,
+    retrieve_writing_guidance,
     generate_judgment,
     LLM_PROVIDER,
     DISCLAIMER,
 )
+from retriever import get_corpus_breakdown
 
 CASE_TYPES = [
     "Khula", "Dissolution", "Maintenance", "Child Maintenance",
@@ -27,75 +23,81 @@ CASE_TYPES = [
 
 CHUNKS_PATH = "data/processed/chunks.json"
 JUDGMENTS_DIR = "data/judgments"
+LEGAL_SOURCES_DIR = "data/legal_sources"
+GUIDELINES_DIR = "data/writing_guidelines"
 
 st.set_page_config(page_title="Pakistani Family Judgment Writing Agent", layout="wide")
 
 
-# ---------------------------------------------------------------------
-# Corpus stats + docx helper
-# ---------------------------------------------------------------------
-
-def get_corpus_stats():
-    pdf_count = 0
-    if os.path.isdir(JUDGMENTS_DIR):
-        pdf_count = len([f for f in os.listdir(JUDGMENTS_DIR) if f.lower().endswith(".pdf")])
-
-    chunk_count = 0
-    if os.path.exists(CHUNKS_PATH):
-        with open(CHUNKS_PATH, "r", encoding="utf-8") as f:
-            chunk_count = len(json.load(f))
-
-    return pdf_count, chunk_count
+def get_dir_pdf_count(directory):
+    if not os.path.isdir(directory):
+        return 0
+    return len([f for f in os.listdir(directory) if f.lower().endswith(".pdf")])
 
 
-def build_docx(judgment_text, sources):
+def build_docx(judgment_text, sources, statute_sources, warnings):
     doc = Document()
     doc.add_heading("Draft Judgment (AI-Generated)", level=1)
-
     for line in judgment_text.split("\n"):
         doc.add_paragraph(line)
-
-    doc.add_heading("Sources Used", level=2)
+    doc.add_heading("Precedents Used", level=2)
     if not sources:
-        doc.add_paragraph("No sources were used.")
+        doc.add_paragraph("No precedents were used.")
     for s in sources:
         doc.add_paragraph(f"{s['title']} ({s['citation']}) - {s['court']}, {s['year']}")
-
+    if statute_sources:
+        doc.add_heading("Statutes Referenced", level=2)
+        for s in statute_sources:
+            doc.add_paragraph(f"{s['title']} ({s['citation']})")
+    if warnings:
+        doc.add_heading("Warnings / Limitations", level=2)
+        for w in warnings:
+            doc.add_paragraph(w)
     buffer = BytesIO()
     doc.save(buffer)
     buffer.seek(0)
     return buffer
 
 
-# ---------------------------------------------------------------------
-# Session state
-# ---------------------------------------------------------------------
-
-for key in ("analysis", "retrieved", "judgment_result", "case_inputs"):
+for key in ("analysis", "retrieved", "statute_chunks", "guideline_chunks", "judgment_result", "case_inputs"):
     if key not in st.session_state:
         st.session_state[key] = None
 
 
-# ---------------------------------------------------------------------
-# Sidebar
-# ---------------------------------------------------------------------
+breakdown = get_corpus_breakdown()
+judgment_pdfs = get_dir_pdf_count(JUDGMENTS_DIR)
+statute_pdfs = get_dir_pdf_count(LEGAL_SOURCES_DIR)
+guideline_pdfs = get_dir_pdf_count(GUIDELINES_DIR)
 
-pdf_count, chunk_count = get_corpus_stats()
+st.sidebar.header("Corpus & Reference Status")
 
-st.sidebar.header("Corpus Status")
-st.sidebar.metric("Judgments in corpus", pdf_count)
-st.sidebar.metric("Indexed chunks", chunk_count)
+st.sidebar.subheader("Judgments (Precedents)")
+st.sidebar.metric("PDFs in data/judgments/", judgment_pdfs)
+j_info = breakdown.get("judgment", {})
+st.sidebar.metric("Indexed judgment chunks", j_info.get("chunks", 0))
+st.sidebar.metric("Distinct cases indexed", j_info.get("cases", 0))
+
+st.sidebar.subheader("Statutes")
+st.sidebar.metric("PDFs in data/legal_sources/", statute_pdfs)
+s_info = breakdown.get("statute", {})
+st.sidebar.metric("Indexed statute chunks", s_info.get("chunks", 0))
+if statute_pdfs == 0:
+    st.sidebar.info("No statute PDFs found. Add Pakistani legislation PDFs to data/legal_sources/ and re-run ingest.py.")
+
+st.sidebar.subheader("Writing Guidelines")
+st.sidebar.metric("PDFs in data/writing_guidelines/", guideline_pdfs)
+g_info = breakdown.get("guideline", {})
+st.sidebar.metric("Indexed guideline chunks", g_info.get("chunks", 0))
+if guideline_pdfs == 0:
+    st.sidebar.info("No writing guideline PDFs found. Add a Pakistani judicial writing reference PDF to data/writing_guidelines/ and re-run ingest.py.")
+
 st.sidebar.write(f"**LLM provider:** {LLM_PROVIDER}")
 
-if pdf_count == 0:
-    st.sidebar.warning(f"No PDFs found in '{JUDGMENTS_DIR}/'. Add judgment PDFs there.")
-if chunk_count == 0:
+if judgment_pdfs == 0:
+    st.sidebar.warning(f"No judgment PDFs found in '{JUDGMENTS_DIR}/'. Add corpus PDFs there.")
+if j_info.get("chunks", 0) == 0:
     st.sidebar.warning("No indexed chunks found. Run 'python ingest.py' first.")
 
-
-# ---------------------------------------------------------------------
-# Main page
-# ---------------------------------------------------------------------
 
 st.title("Pakistani Family Judgment Writing Agent")
 st.info(DISCLAIMER)
@@ -127,16 +129,14 @@ if analyze_clicked:
                 "case_type": case_type, "case_facts": case_facts, "evidence": evidence,
             }
             st.session_state.retrieved = None
+            st.session_state.statute_chunks = None
+            st.session_state.guideline_chunks = None
             st.session_state.judgment_result = None
         except RuntimeError as e:
             st.error(f"LLM configuration error: {e}")
         except Exception as e:
             st.error(f"Case analysis failed: {e}")
 
-
-# ---------------------------------------------------------------------
-# Analysis results + retrieval
-# ---------------------------------------------------------------------
 
 if st.session_state.analysis:
     analysis = st.session_state.analysis
@@ -161,50 +161,82 @@ if st.session_state.analysis:
         for item in missing:
             st.markdown(f"- {item}")
 
-    find_clicked = st.button("Find Relevant Cases", type="primary")
+    find_clicked = st.button("Find Relevant Sources", type="primary")
 
     if find_clicked:
         try:
+            inputs = st.session_state.case_inputs
             with st.spinner("Searching Pakistani family-law corpus..."):
-                retrieved = retrieve_relevant_cases(
-                    analysis, st.session_state.case_inputs["case_facts"]
-                )
+                retrieved = retrieve_relevant_cases(analysis, inputs["case_facts"])
+                statute_chunks = retrieve_relevant_statutes(analysis, inputs["case_facts"])
+                guideline_chunks = retrieve_writing_guidance(inputs["case_type"])
             st.session_state.retrieved = retrieved
+            st.session_state.statute_chunks = statute_chunks
+            st.session_state.guideline_chunks = guideline_chunks
             st.session_state.judgment_result = None
             if not retrieved:
-                st.warning("No relevant cases were found in the corpus for this query.")
+                st.warning("No relevant precedents were found in the judgment corpus for this query.")
         except FileNotFoundError as e:
             st.error(f"Corpus not ready: {e}")
         except Exception as e:
             st.error(f"Retrieval failed: {e}")
 
 
-# ---------------------------------------------------------------------
-# Retrieved cases + judgment generation
-# ---------------------------------------------------------------------
+if st.session_state.retrieved is not None:
+    st.header("3. Retrieved Sources")
 
-if st.session_state.retrieved:
-    st.header("3. Relevant Pakistani Judgments")
+    retrieved = st.session_state.retrieved
+    statute_chunks = st.session_state.statute_chunks or []
+    guideline_chunks = st.session_state.guideline_chunks or []
 
-    for hit in st.session_state.retrieved:
-        with st.expander(f"{hit['title']}  ·  score {hit['relevance_score']}"):
-            st.write(f"**Citation:** {hit['citation']}")
-            st.write(f"**Court:** {hit['court']}")
-            st.write(f"**Year:** {hit['year']}")
-            st.write(f"**Category:** {hit['category']}")
-            st.write(f"**Relevance Score:** {hit['relevance_score']}")
-            st.write(f"**Excerpt:** {hit['excerpt']}")
+    if retrieved:
+        st.subheader("Pakistani Precedents (Judgments)")
+        for hit in retrieved:
+            label = f"{hit['title']}  ·  score {hit['relevance_score']}"
+            with st.expander(label):
+                st.write(f"**Case ID:** {hit['case_id']}")
+                st.write(f"**Citation:** {hit['citation']}")
+                st.write(f"**Court:** {hit['court']}")
+                st.write(f"**Year:** {hit['year']}")
+                st.write(f"**Category:** {hit['category']}")
+                st.write(f"**Source Type:** {hit.get('source_type', 'judgment')}")
+                st.write(f"**Relevance Score:** {hit['relevance_score']}")
+                st.write(f"**Excerpt:** {hit['excerpt']}")
+    else:
+        st.warning("No precedents retrieved.")
+
+    if statute_chunks:
+        st.subheader("Relevant Statutory Material")
+        for hit in statute_chunks:
+            with st.expander(f"{hit['title']}  ·  score {hit['relevance_score']}"):
+                st.write(f"**Citation:** {hit['citation']}")
+                st.write(f"**Source Type:** statute")
+                st.write(f"**Excerpt:** {hit['excerpt']}")
+    else:
+        st.info("No statutory texts indexed. The agent will rely on statute references within retrieved judgments.")
+
+    if guideline_chunks:
+        st.subheader("Writing Style Guidance")
+        for hit in guideline_chunks:
+            with st.expander(f"{hit['title']}  ·  score {hit['relevance_score']}"):
+                st.write(f"**Source Type:** guideline")
+                st.write(f"**Excerpt:** {hit['excerpt']}")
+    else:
+        st.info("No writing guideline PDFs indexed. The agent will apply built-in Pakistani court style rules.")
 
     generate_clicked = st.button("Generate Draft Judgment", type="primary")
 
     if generate_clicked:
         try:
             inputs = st.session_state.case_inputs
-            with st.spinner("Drafting judgment..."):
+            with st.spinner("Drafting judgment in Pakistani court style..."):
                 result = generate_judgment(
                     inputs["petitioner"], inputs["respondent"], inputs["case_type"],
                     inputs["case_facts"], inputs["evidence"],
-                    st.session_state.analysis, st.session_state.retrieved,
+                    st.session_state.analysis,
+                    retrieved,
+                    statute_chunks=statute_chunks,
+                    guideline_chunks=guideline_chunks,
                 )
             st.session_state.judgment_result = result
         except RuntimeError as e:
@@ -213,24 +245,36 @@ if st.session_state.retrieved:
             st.error(f"Judgment generation failed: {e}")
 
 
-# ---------------------------------------------------------------------
-# Draft judgment + sources + download
-# ---------------------------------------------------------------------
-
 if st.session_state.judgment_result:
     result = st.session_state.judgment_result
 
     st.header("4. Draft Judgment")
-    st.text_area("Generated Draft", value=result["judgment_text"], height=500, disabled=True)
 
-    st.subheader("Sources Used")
+    if result.get("warnings"):
+        for w in result["warnings"]:
+            st.warning(w)
+
+    st.text_area("Generated Draft", value=result["judgment_text"], height=600, disabled=True)
+
+    st.subheader("Precedents Used")
     if not result["sources"]:
-        st.write("No sources were used (insufficient information in the corpus).")
+        st.write("No precedents were used (insufficient information in the corpus).")
     else:
         for s in result["sources"]:
-            st.markdown(f"- **{s['title']}** ({s['citation']}) — {s['court']}, {s['year']}")
+            badge = f"`{s.get('source_type','judgment').upper()}`"
+            st.markdown(f"- {badge} **{s['title']}** ({s['citation']}) — {s['court']}, {s['year']}")
 
-    docx_buffer = build_docx(result["judgment_text"], result["sources"])
+    if result.get("statute_sources"):
+        st.subheader("Statutes Referenced")
+        for s in result["statute_sources"]:
+            st.markdown(f"- `STATUTE` **{s['title']}** ({s['citation']})")
+
+    docx_buffer = build_docx(
+        result["judgment_text"],
+        result["sources"],
+        result.get("statute_sources", []),
+        result.get("warnings", []),
+    )
     st.download_button(
         "Download Judgment (DOCX)",
         data=docx_buffer,

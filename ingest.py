@@ -2,21 +2,26 @@ import os
 import re
 import json
 
-import fitz  # PyMuPDF
+import fitz
 import numpy as np
 import faiss
 from sentence_transformers import SentenceTransformer
 
 JUDGMENTS_DIR = "data/judgments"
+LEGAL_SOURCES_DIR = "data/legal_sources"
+GUIDELINES_DIR = "data/writing_guidelines"
 PROCESSED_DIR = "data/processed"
 INDEX_DIR = "data/index"
+
 CASES_JSON = "cases.json"
+LEGAL_SOURCES_JSON = "legal_sources.json"
+GUIDELINES_JSON = "guidelines.json"
 
 CHUNKS_PATH = os.path.join(PROCESSED_DIR, "chunks.json")
 INDEX_PATH = os.path.join(INDEX_DIR, "faiss.index")
 
 EMBEDDING_MODEL_NAME = "BAAI/bge-small-en-v1.5"
-CHUNK_SIZE = 800   # characters per chunk
+CHUNK_SIZE = 800
 CHUNK_OVERLAP = 150
 
 DEFAULT_METADATA = {
@@ -25,17 +30,21 @@ DEFAULT_METADATA = {
     "court": "Unknown court",
     "year": None,
     "category": "Other",
+    "source_type": "judgment",
 }
 
+SOURCE_DIRS = [
+    (JUDGMENTS_DIR, CASES_JSON, "judgment"),
+    (LEGAL_SOURCES_DIR, LEGAL_SOURCES_JSON, "statute"),
+    (GUIDELINES_DIR, GUIDELINES_JSON, "guideline"),
+]
 
-def load_case_metadata():
-    if not os.path.exists(CASES_JSON):
-        print(f"Warning: {CASES_JSON} not found. Using default metadata for all cases.")
+
+def load_metadata(json_path):
+    if not os.path.exists(json_path):
         return {}
-
-    with open(CASES_JSON, "r", encoding="utf-8") as f:
+    with open(json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-
     data.pop("_instructions", None)
     return data
 
@@ -61,7 +70,6 @@ def chunk_text(text, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
     chunks = []
     start = 0
     text_len = len(text)
-
     while start < text_len:
         end = start + chunk_size
         chunk = text[start:end].strip()
@@ -70,11 +78,10 @@ def chunk_text(text, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
         if end >= text_len:
             break
         start = end - overlap
-
     return chunks
 
 
-def build_chunk_records(pdf_filename, case_id, metadata, text_chunks):
+def build_chunk_records(pdf_filename, case_id, metadata, text_chunks, default_source_type):
     records = []
     for i, chunk in enumerate(text_chunks):
         records.append({
@@ -86,35 +93,29 @@ def build_chunk_records(pdf_filename, case_id, metadata, text_chunks):
             "court": metadata.get("court", DEFAULT_METADATA["court"]),
             "year": metadata.get("year", DEFAULT_METADATA["year"]),
             "category": metadata.get("category", DEFAULT_METADATA["category"]),
+            "source_type": metadata.get("source_type", default_source_type),
             "text": chunk,
         })
     return records
 
 
-def main():
-    os.makedirs(PROCESSED_DIR, exist_ok=True)
-    os.makedirs(INDEX_DIR, exist_ok=True)
+def process_directory(source_dir, metadata_json, default_source_type):
+    if not os.path.isdir(source_dir):
+        return []
 
-    pdf_files = sorted(
-        f for f in os.listdir(JUDGMENTS_DIR) if f.lower().endswith(".pdf")
-    )
-
-    print(f"Found {len(pdf_files)} PDF(s) in {JUDGMENTS_DIR}")
-
+    pdf_files = sorted(f for f in os.listdir(source_dir) if f.lower().endswith(".pdf"))
     if not pdf_files:
-        print("No PDFs found. Add judgment PDFs to data/judgments/ and rerun.")
-        return
+        return []
 
-    case_metadata = load_case_metadata()
+    case_metadata = load_metadata(metadata_json)
     all_chunks = []
 
     for pdf_filename in pdf_files:
         case_id = os.path.splitext(pdf_filename)[0]
-        pdf_path = os.path.join(JUDGMENTS_DIR, pdf_filename)
-
-        metadata = case_metadata.get(case_id, DEFAULT_METADATA)
-        if case_id not in case_metadata:
-            print(f"  Warning: no metadata for '{case_id}' in cases.json, using defaults.")
+        pdf_path = os.path.join(source_dir, pdf_filename)
+        metadata = case_metadata.get(case_id, {})
+        if not metadata:
+            print(f"  Warning: no metadata for '{case_id}' in {metadata_json}, using defaults.")
 
         try:
             raw_text = extract_text_from_pdf(pdf_path)
@@ -128,18 +129,35 @@ def main():
             continue
 
         text_chunks = chunk_text(cleaned)
-        records = build_chunk_records(pdf_filename, case_id, metadata, text_chunks)
+        records = build_chunk_records(pdf_filename, case_id, metadata, text_chunks, default_source_type)
         all_chunks.extend(records)
+        print(f"  [{default_source_type}] {pdf_filename}: {len(text_chunks)} chunk(s)")
 
-        print(f"  Processed {pdf_filename}: {len(text_chunks)} chunk(s)")
+    return all_chunks
+
+
+def main():
+    os.makedirs(PROCESSED_DIR, exist_ok=True)
+    os.makedirs(INDEX_DIR, exist_ok=True)
+
+    all_chunks = []
+    type_counts = {}
+
+    for source_dir, metadata_json, source_type in SOURCE_DIRS:
+        print(f"\nProcessing {source_type}s from '{source_dir}' ...")
+        chunks = process_directory(source_dir, metadata_json, source_type)
+        all_chunks.extend(chunks)
+        type_counts[source_type] = len(chunks)
 
     if not all_chunks:
-        print("No chunks were created. Nothing to index.")
+        print("\nNo chunks were created. Nothing to index.")
         return
 
-    print(f"\nTotal chunks created: {len(all_chunks)}")
+    print(f"\nTotal chunks: {len(all_chunks)}")
+    for t, c in type_counts.items():
+        print(f"  {t}: {c} chunk(s)")
 
-    print(f"Loading embedding model: {EMBEDDING_MODEL_NAME} ...")
+    print(f"\nLoading embedding model: {EMBEDDING_MODEL_NAME} ...")
     model = SentenceTransformer(EMBEDDING_MODEL_NAME)
 
     texts = [c["text"] for c in all_chunks]
@@ -147,7 +165,7 @@ def main():
     embeddings = model.encode(
         texts,
         show_progress_bar=True,
-        normalize_embeddings=True,  # so we can use inner product as cosine similarity
+        normalize_embeddings=True,
     )
     embeddings = np.array(embeddings, dtype="float32")
 
