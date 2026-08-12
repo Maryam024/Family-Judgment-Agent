@@ -1,0 +1,13 @@
+{
+  "_instructions": "One entry per PDF in data/writing_guidelines/. The key MUST match the PDF filename without '.pdf'. source_type must be 'guideline' for all entries here. Add only authoritative Pakistani judicial writing references.",
+
+  "PKJ-STYLE-01": {
+    "title": "Pakistani Judicial Writing Style Reference",
+    "citation": "Internal Reference Document — Corpus-Derived Style Guide",
+    "court": "N/A",
+    "year": 2024,
+    "category": "Writing Guideline",
+    "source_type": "guideline",
+    "note": "Place your judgment-writing guideline PDF here as PKJ-STYLE-01.pdf. If you have an official judicial commission or law reform commission guidance document, rename it to PKJ-STYLE-01.pdf and place it in data/writing_guidelines/."
+  }
+}

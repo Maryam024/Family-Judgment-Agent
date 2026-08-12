@@ -1,0 +1,39 @@
+{
+  "_instructions": "One entry per PDF in data/legal_sources/. The key MUST match the PDF filename without '.pdf'. source_type must be 'statute' for all entries here. Add only genuine Pakistani legislation.",
+
+  "MFLO-1961": {
+    "title": "Muslim Family Laws Ordinance, 1961",
+    "citation": "Muslim Family Laws Ordinance VIII of 1961",
+    "court": "Legislature of Pakistan",
+    "year": 1961,
+    "category": "Family Law Statute",
+    "source_type": "statute"
+  },
+
+  "WDRA-1939": {
+    "title": "Dissolution of Muslim Marriages Act, 1939",
+    "citation": "Dissolution of Muslim Marriages Act VIII of 1939",
+    "court": "Legislature of Pakistan",
+    "year": 1939,
+    "category": "Family Law Statute",
+    "source_type": "statute"
+  },
+
+  "GAWA-1890": {
+    "title": "Guardians and Wards Act, 1890",
+    "citation": "Guardians and Wards Act VIII of 1890",
+    "court": "Legislature of Pakistan",
+    "year": 1890,
+    "category": "Family Law Statute",
+    "source_type": "statute"
+  },
+
+  "WPA-1948": {
+    "title": "West Pakistan Family Courts Act, 1964",
+    "citation": "West Pakistan Family Courts Act XXXV of 1964",
+    "court": "Legislature of Pakistan",
+    "year": 1964,
+    "category": "Family Law Statute",
+    "source_type": "statute"
+  }
+}

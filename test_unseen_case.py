@@ -1,29 +1,13 @@
-"""
-End-to-end test: can the 10-judgment corpus support drafting a judgment
-for an 11th, unseen Pakistani family-law case?
-
-The unseen case (data/unseen_test_case/TEST-UNSEEN-01.pdf) is a real,
-publicly available Sindh High Court judgment (Amna Jatoi vs Jahanzeb,
-C.P. No. S-923 of 2025, decided 16.02.2026, source recorded in
-data/unseen_test_case/test_case.json). It is intentionally stored
-outside data/judgments/, so ingest.py never sees it, it is never
-embedded, and it can never be retrieved as a precedent.
-
-This script feeds the fact pattern of that case (petition-stage facts
-only, not the court's own reasoning or outcome) into the same
-analyze_case -> retrieve_relevant_cases -> generate_judgment pipeline
-used by app.py, then verifies that every cited source actually comes
-from the 10-judgment corpus (FAM-001 .. FAM-010) and never from the
-unseen test case itself.
-
-Run:
-    python test_unseen_case.py
-"""
-
 import os
 import json
 
-from judgment_agent import analyze_case, retrieve_relevant_cases, generate_judgment
+from judgment_agent import (
+    analyze_case,
+    retrieve_relevant_cases,
+    retrieve_relevant_statutes,
+    retrieve_writing_guidance,
+    generate_judgment,
+)
 
 UNSEEN_DIR = "data/unseen_test_case"
 UNSEEN_PDF = os.path.join(UNSEEN_DIR, "TEST-UNSEEN-01.pdf")
@@ -67,8 +51,7 @@ def check_unseen_case_is_isolated():
 
     judgments_files = set(os.listdir(JUDGMENTS_DIR)) if os.path.isdir(JUDGMENTS_DIR) else set()
     assert "TEST-UNSEEN-01.pdf" not in judgments_files, (
-        "The unseen test PDF must NOT be present in data/judgments/ "
-        "(it must never be ingested into the retrieval corpus)."
+        "The unseen test PDF must NOT be present in data/judgments/."
     )
 
     chunks_path = os.path.join("data", "processed", "chunks.json")
@@ -79,8 +62,13 @@ def check_unseen_case_is_isolated():
         assert "TEST-UNSEEN-01" not in indexed_ids, (
             "The unseen test case must never appear in the indexed chunks."
         )
-        print(f"  OK: chunks.json has {len(indexed_ids)} distinct case_id(s), "
-              f"'TEST-UNSEEN-01' is not among them.")
+        judgment_ids = {c.get("case_id") for c in chunks if c.get("source_type") == "judgment"}
+        statute_ids = {c.get("case_id") for c in chunks if c.get("source_type") == "statute"}
+        guideline_ids = {c.get("case_id") for c in chunks if c.get("source_type") == "guideline"}
+        print(f"  Indexed judgment case IDs: {sorted(judgment_ids)}")
+        print(f"  Indexed statute IDs: {sorted(statute_ids)}")
+        print(f"  Indexed guideline IDs: {sorted(guideline_ids)}")
+        print(f"  'TEST-UNSEEN-01' is NOT among them.")
     else:
         print("  Note: data/processed/chunks.json not found yet. Run 'python ingest.py' first.")
 
@@ -116,7 +104,7 @@ def main():
         return
 
     for h in hits:
-        print(f"  [{h['relevance_score']}] {h['case_id']} - {h['title']} ({h['citation']})")
+        print(f"  [{h['relevance_score']}] [{h['source_type']}] {h['case_id']} - {h['title']} ({h['citation']})")
 
     retrieved_case_ids = {h["case_id"] for h in hits}
     assert "TEST-UNSEEN-01" not in retrieved_case_ids, (
@@ -125,16 +113,33 @@ def main():
     corpus_case_ids = {f"FAM-{i:03d}" for i in range(1, 11)}
     unexpected = retrieved_case_ids - corpus_case_ids
     if unexpected:
-        print(f"\n  WARNING: retrieved case_id(s) outside the expected FAM-001..FAM-010 "
-              f"corpus: {unexpected}")
+        print(f"\n  WARNING: retrieved case_id(s) outside the expected FAM-001..FAM-010 corpus: {unexpected}")
     else:
         print("\n  PASS: all retrieved precedents come from the FAM-001..FAM-010 corpus.")
+
+    print("\nSTEP 2b: Retrieving relevant statutes\n")
+    statute_chunks = retrieve_relevant_statutes(analysis, CASE_INPUTS["case_facts"])
+    if statute_chunks:
+        for h in statute_chunks:
+            print(f"  [{h['relevance_score']}] [STATUTE] {h['case_id']} - {h['title']}")
+    else:
+        print("  No statute chunks indexed (add PDFs to data/legal_sources/ and re-run ingest.py).")
+
+    print("\nSTEP 2c: Retrieving writing style guidance\n")
+    guideline_chunks = retrieve_writing_guidance(CASE_INPUTS["case_type"])
+    if guideline_chunks:
+        for h in guideline_chunks:
+            print(f"  [{h['relevance_score']}] [GUIDELINE] {h['case_id']} - {h['title']}")
+    else:
+        print("  No guideline chunks indexed (agent will use built-in Pakistani court style rules).")
 
     print("\nSTEP 3: Generating a draft judgment for the unseen case\n")
     try:
         result = generate_judgment(
             CASE_INPUTS["petitioner"], CASE_INPUTS["respondent"], CASE_INPUTS["case_type"],
             CASE_INPUTS["case_facts"], CASE_INPUTS["evidence"], analysis, hits,
+            statute_chunks=statute_chunks,
+            guideline_chunks=guideline_chunks,
         )
     except RuntimeError as e:
         print(f"  LLM not configured, skipping generation step: {e}")
@@ -142,11 +147,21 @@ def main():
 
     print(result["judgment_text"])
 
-    print("\nSOURCES CITED IN THE DRAFT:")
+    print("\nPRECEDENTS CITED IN THE DRAFT:")
     source_ids = set()
     for s in result["sources"]:
         source_ids.add(s["case_id"])
         print(f"  - {s['case_id']}: {s['title']} ({s['citation']}) - {s['court']}, {s['year']}")
+
+    if result.get("statute_sources"):
+        print("\nSTATUTES REFERENCED:")
+        for s in result["statute_sources"]:
+            print(f"  - {s['case_id']}: {s['title']} ({s['citation']})")
+
+    if result.get("warnings"):
+        print("\nWARNINGS:")
+        for w in result["warnings"]:
+            print(f"  ! {w}")
 
     assert "TEST-UNSEEN-01" not in source_ids, (
         "The unseen test case must never appear as a cited source."
