@@ -2,12 +2,12 @@
   "_instructions": "One entry per PDF in data/writing_guidelines/. The key MUST match the PDF filename without '.pdf'. source_type must be 'guideline' for all entries here. Add only authoritative Pakistani judicial writing references.",
 
   "PKJ-STYLE-01": {
-    "title": "Pakistani Judicial Writing Style Reference",
-    "citation": "Internal Reference Document — Corpus-Derived Style Guide",
-    "court": "N/A",
-    "year": 2024,
+    "title": "Guidelines on Writing Judgments",
+    "citation": "Punjab Judicial Academy, Lahore (compiled by Jazeela Aslam, Director Programs/Academics)",
+    "court": "Punjab Judicial Academy",
+    "year": 2020,
     "category": "Writing Guideline",
     "source_type": "guideline",
-    "note": "Place your judgment-writing guideline PDF here as PKJ-STYLE-01.pdf. If you have an official judicial commission or law reform commission guidance document, rename it to PKJ-STYLE-01.pdf and place it in data/writing_guidelines/."
+    "note": "Official judicial-training handbook covering statutory requirements (Order XX Rule 4 CPC), language, contents, structure and sequence, evidence appraisal, use of precedents, final orders/relief, and pronouncement of judgments, plus Lahore High Court Rules & Orders Vol. I Ch. 11-A. Provided by supervisor as the authoritative source for judgment-writing style."
   }
 }

@@ -94,5 +94,27 @@
     "category": "Maintenance",
     "source_type": "judgment",
     "source_url": "https://caselaw.shc.gov.pk/caselaw/view-file/MTU3NDk5"
+  },
+
+  "FAM-011": {
+    "title": "Sohail Ahmed vs Mst. Samreena Rasheed Memon and another",
+    "citation": "Civil Petition No. 488-K & 489-K of 2023 (Supreme Court of Pakistan)",
+    "court": "Supreme Court of Pakistan",
+    "year": 2023,
+    "category": "Khula",
+    "source_type": "judgment",
+    "source_url": "https://www.supremecourt.gov.pk/downloads_judgements/c.p._488_k_2023.pdf",
+    "note": "PENDING: PDF not yet placed in data/judgments/. Download from source_url (Supreme Court website blocks automated fetching — must be downloaded manually via browser) and save as FAM-011.pdf, then re-run ingest.py."
+  },
+
+  "FAM-013": {
+    "title": "Mohammad Yousaf vs Mst. Huma Saeed",
+    "citation": "Civil Petition No. 2673 of 2022 (Supreme Court of Pakistan)",
+    "court": "Supreme Court of Pakistan",
+    "year": 2024,
+    "category": "Dower",
+    "source_type": "judgment",
+    "source_url": "https://www.supremecourt.gov.pk/downloads_judgements/c.p._2673_2022.pdf",
+    "note": "PENDING: PDF not yet placed in data/judgments/. Download from source_url (Supreme Court website blocks automated fetching — must be downloaded manually via browser) and save as FAM-013.pdf, then re-run ingest.py."
   }
 }

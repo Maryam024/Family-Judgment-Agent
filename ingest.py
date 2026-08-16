@@ -14,8 +14,8 @@ PROCESSED_DIR = "data/processed"
 INDEX_DIR = "data/index"
 
 CASES_JSON = "cases.json"
-LEGAL_SOURCES_JSON = "legal_sources.json"
-GUIDELINES_JSON = "guidelines.json"
+LEGAL_SOURCES_JSON = "data/legal_sources.json"
+GUIDELINES_JSON = "data/writing_guidelines.json"
 
 CHUNKS_PATH = os.path.join(PROCESSED_DIR, "chunks.json")
 INDEX_PATH = os.path.join(INDEX_DIR, "faiss.index")
