@@ -1,4 +1,4 @@
-# Pakistani Family Judgment Writing Agent
+# Family Judgment Writing Agent
 
 An AI-assisted **draft judgment writing tool** for Pakistani family law
 (khula, dissolution, maintenance, child custody, guardianship, dower,
